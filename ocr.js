@@ -62,6 +62,12 @@ const enOf=t=>{t=t.replace(/’/g,"'").replace(/^[^A-Za-z]+/,m=>/[\[/]/.test(m)?
 const jaOf=t=>{if(!JP.test(t)||/[。？！]/.test(t)||t.length>44)return'';
  let p;do{p=t;t=t.replace(/^[\s　·・□■●◆①-⑳\d.．]+/,'').replace(new RegExp('^[\\[【〔<〈(（]['+POS+'詞・]{1,4}[\\]】〕>〉)）]'),'').replace(new RegExp('^['+POS+'](?=[\\s　.:：~〜～])[\\s　.:：]*'),'')}while(p!==t);
  return t.replace(/[〜~]/g,'～').replace(/\s*[,，]\s*/g,'、').trim()};
+/* いくつも並んだ意味から、先頭の（いちばん主な）1つだけを残す */
+const mainOf=t=>{const all=t;
+ t=t.replace(/[（(〔【［\[《〈][^）)〕】］\]》〉]*[）)〕】］\]》〉]/g,'').replace(/[（(〔【［\[《〈].*$/,'').replace(/^[\s①-⑳❶-❿\d.．、]+/,'');
+ const n=s=>(s.match(/[ぁ-んァ-ヶ一-龠々]/g)||[]).length;let out='';
+ for(const p of t.split(/([、，,；;／/。①-⑳❶-❿|｜]|\s+|[・·](?![ァ-ヶ])|\d[.．)])/)){if(/^\s+$/.test(p)?n(out)>1&&!/[をにとがはでへも]$/.test(out):n(out)&&/^([、，,；;／/。①-⑳❶-❿|｜・·]|\d[.．)])$/.test(p))break;out=/^[、，,；;／/。①-⑳❶-❿|｜・·]$|^\d[.．)]$/.test(p)?'':out+p}
+ out=out.replace(/[\s\-‐‑–—−=＝:：…・·]+$/,'').replace(/^[\s\-‐‑–—−=＝:：・·]+/,'').trim();return n(out)?out:all};
 function pair(L,W){
  /* ページの半分以上に「動 」などの品詞が付いていれば、すき間なく読まれた品詞も外す */
  const P=new RegExp('^['+POS+'][\\s　.:：]'),G=new RegExp('^(['+POS+'])(?=[^\\s　])'),ja=L.filter(l=>jaOf(l.text));
@@ -81,9 +87,9 @@ function pair(L,W){
  const hs=E.filter(e=>e.ja).map(e=>e.h).sort((a,b)=>a-b),mh=hs[hs.length>>1]||0;
  const R=E.filter(e=>e.ja?e.h>mh*.6:mh&&e.h>mh*.88);
  const xs=R.map(e=>e.x).sort((a,b)=>a-b);let cut=1e9,g=W*.22;for(let i=2;i<=xs.length-2;i++)if(xs[i]-xs[i-1]>g){g=xs[i]-xs[i-1];cut=(xs[i]+xs[i-1])/2}
- return R.sort((a,b)=>(a.x>cut)-(b.x>cut)||a.y-b.y).map(e=>({en:e.en,ja:e.ja||'',low:!e.ja||e.ok<.7}));
+ return R.sort((a,b)=>(a.x>cut)-(b.x>cut)||a.y-b.y).map(e=>({en:e.en,ja:mainOf(e.ja||''),low:!e.ja||e.ok<.7}));
 }
 async function prep(prog,signal){let g=0;for(const k in F)await grab(F[k],n=>{g+=n;prog(Math.min(1,g/TOTAL))},signal);const ok=await has();if(!ok)throw{code:'model'}}
 async function words(img,o){const l=await read(img,o);return pair(l,Math.max(...l.map(b=>b.x+b.w),1))}
-return{has,prep,read,pair,words,size:TOTAL};
+return{has,prep,read,pair,mainOf,words,size:TOTAL};
 })();
