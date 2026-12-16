@@ -1,4 +1,4 @@
-const V='cards-1fcecefbd0',F=['./','manifest.webmanifest','icon-512.png','ocr.js'];
+const V='cards-ca4ef0d71b',F=['./','manifest.webmanifest','icon-512.png','ocr.js'];
 addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>skipWaiting())));
 addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('cards-')&&x!==V).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 addEventListener('fetch',e=>{if(e.request.method!=='GET')return;

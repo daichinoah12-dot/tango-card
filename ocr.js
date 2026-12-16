@@ -53,7 +53,7 @@ async function read(img,{prog,step,signal}={}){
  const sl=bs.filter(b=>b.long).sort((a,b)=>a.sl-b.sl),a=sl.length?Math.atan(sl[sl.length>>1].sl):0;
  if(Math.abs(a)>.006&&Math.abs(a)<.6){const W=src.width,H=src.height,cs=Math.abs(Math.cos(a)),sn=Math.abs(Math.sin(a)),r=cv(W*cs+H*sn,W*sn+H*cs),g=ctx(r);g.fillStyle='#fff';g.fillRect(0,0,r.width,r.height);g.translate(r.width/2,r.height/2);g.rotate(-a);g.drawImage(src,-W/2,-H/2);src=r;bs=await boxes(m,src)}
  const out=[];let i=0;for(const b of bs){stop();const t=await line(m,src,b);if(t.text&&t.score>.5)out.push({...b,...t});step?.(++i/bs.length);if(i%4===0)await new Promise(r=>setTimeout(r))}
- return out.sort((p,q)=>p.y-q.y);
+ out.sort((p,q)=>p.y-q.y);out.src=src;out.m=m;return out;
 }
 /* 行の並びから英単語と意味を組み合わせる */
 const JP=/[ぁ-んァ-ヶ一-龠々]/,POS='動名形副前接代助他自句熟間';
@@ -90,6 +90,44 @@ function pair(L,W){
  return R.sort((a,b)=>(a.x>cut)-(b.x>cut)||a.y-b.y).map(e=>({en:e.en,ja:mainOf(e.ja||''),low:!e.ja||e.ok<.7}));
 }
 async function prep(prog,signal){let g=0;for(const k in F)await grab(F[k],n=>{g+=n;prog(Math.min(1,g/TOTAL))},signal);const ok=await has();if(!ok)throw{code:'model'}}
-async function words(img,o){const l=await read(img,o);return pair(l,Math.max(...l.map(b=>b.x+b.w),1))}
-return{has,prep,read,pair,mainOf,words,size:TOTAL};
+/* 赤い文字だけを黒、ほかを白にした画像を作る。照明の色と明るさは、場所ごとの紙の色を基準に打ち消す */
+function redOnly(src){
+ const w=src.width,h=src.height,d=ctx(src).getImageData(0,0,w,h).data,B=48,gw=Math.ceil(w/B),gh=Math.ceil(h/B),pr=new Float32Array(gw*gh),pk=new Float32Array(gw*gh);
+ for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){const v=[];for(let j=Math.max(0,(y-1)*B);j<Math.min(h,(y+2)*B);j+=6)for(let i=Math.max(0,(x-1)*B);i<Math.min(w,(x+2)*B);i+=6){const p=(j*w+i)*4;if(d[p]<254||d[p+2]<254)v.push([d[p],d[p]/Math.max(1,d[p+1])])}
+  if(!v.length){pr[y*gw+x]=255;pk[y*gw+x]=1;continue}v.sort((a,b)=>a[0]-b[0]);pr[y*gw+x]=v[v.length*.8|0][0];const u=v.slice(v.length>>1).map(a=>a[1]).sort((a,b)=>a-b);pk[y*gw+x]=u[u.length>>1]}
+ const red=new Float32Array(w*h),out=cv(w,h),g=ctx(out),im=g.createImageData(w,h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,p=i*4,c=(y/B|0)*gw+(x/B|0),R=d[p],G=d[p+1]*pk[c],q=Math.max(0,Math.min(1,(R-G)/(pr[c]*.45)))*(R>G*1.25?1:0);red[i]=q;const t=255-Math.round(235*Math.min(1,q*1.15));im.data[p]=im.data[p+1]=im.data[p+2]=t;im.data[p+3]=255}
+ g.putImageData(im,0,0);return{red,can:out,w,h};
+}
+/* いつもの単語帳（左の青い枠に英単語、右の段に赤字の意味）専用の読み取り */
+async function book(L,signal){
+ const{src,m}=L,num=L.filter(l=>/^\D{0,2}\d{3,4}$/.test(l.text));
+ let H=L.filter(l=>!JP.test(l.text)&&!/[\[\]/]/.test(l.text)).map(l=>({...l,en:enOf(l.text),cy:l.y+l.h/2})).filter(l=>l.en&&num.some(n=>n.y<l.y&&l.y-n.y<l.h*2&&n.x<l.x+l.w&&n.x+n.w>l.x-l.h));
+ if(!H.length)return null;
+ const med=a=>a.sort((x,y)=>x-y)[a.length>>1],hh=med(H.map(l=>l.h)),hx=med(H.map(l=>l.x));H=L.filter(l=>!JP.test(l.text)).map(l=>H.find(q=>q.x===l.x&&q.y===l.y)||{...l,en:enOf(l.text),cy:l.y+l.h/2}).filter(l=>l.en&&l.h>hh*.7&&(num.some(n=>n.y<l.y&&l.y-n.y<l.h*2&&n.x<l.x+l.w&&n.x+n.w>l.x-l.h)||Math.abs(l.x-hx)<hh));
+ H.sort((a,b)=>a.y-b.y);const gaps=H.slice(1).map((l,i)=>l.y-H[i].y).filter(g=>g>hh),row=gaps.length?med(gaps):hh*3.2,ch=hh*.62;
+ const{red,can,w,h}=redOnly(src),seen=new Uint8Array(w*h),st=[],C=[];
+ for(let s=0;s<w*h;s++){if(seen[s]||red[s]<.45)continue;let n=0,x0=w,x1=0,y0=h,y1=0;st.push(s);seen[s]=1;
+  while(st.length){const p=st.pop(),x=p%w,y=(p-x)/w;n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;for(const q of[x&&p-1,x<w-1&&p+1,y&&p-w,y<h-1&&p+w])if(q&&!seen[q]&&red[q]>=.45){seen[q]=1;st.push(q)}}
+  if(n>ch*ch*.012&&y1-y0<ch*2&&x1-x0<ch*9)C.push({x0,x1:x1+1,y0,y1:y1+1,n})}
+ C.sort((a,b)=>a.x0-b.x0);const S=[];
+ for(const c of C){const s=S.filter(s=>c.x0-s.x1<ch*.85&&c.y0<s.ey+ch*.35&&c.y1>s.ey-ch*.35).sort((a,b)=>b.x1-a.x1)[0];
+  if(s){s.x1=Math.max(s.x1,c.x1);s.y0=Math.min(s.y0,c.y0);s.y1=Math.max(s.y1,c.y1);s.p.push(c)}else S.push(s0(c))
+  const t=s||S[S.length-1],q=t.p.filter(k=>k.x1>t.x1-ch*1.6);t.ey=(Math.min(...q.map(k=>k.y0))+Math.max(...q.map(k=>k.y1)))/2}
+ function s0(c){return{...c,p:[c],ey:(c.y0+c.y1)/2}}
+ for(let i=0;i<S.length;i++)for(let j=S.length-1;j>i;j--){const a=S[i],b=S[j];if(b.x0<a.x1+ch*.3&&b.x1>a.x0-ch*.3&&b.y0<a.y1&&b.y1>a.y0){a.x0=Math.min(a.x0,b.x0);a.x1=Math.max(a.x1,b.x1);a.y0=Math.min(a.y0,b.y0);a.y1=Math.max(a.y1,b.y1);a.p.push(...b.p);S.splice(j,1);j=S.length}}
+ const R=[];
+ for(const s of S){const sw=s.x1-s.x0,sh=s.y1-s.y0;if(sh<ch*.62&&sw<ch*.75||sw<ch*.3||sh<ch*.3)continue; /* ▶ などの小さな印 */
+  const cy=(s.p[0].y0+s.p[0].y1)/2,e=H.filter(l=>l.x+l.w*.3<s.x0&&l.y-hh*.95<cy&&cy-l.y<row*.85).sort((a,b)=>b.y-a.y||b.x-a.x)[0];if(e)R.push({s,e,sw,sh})}
+ if(!R.length)return null;
+ for(const t of R){if(signal?.aborted)throw{code:'cancelled'};const{s}=t;let a=0;
+  if(t.sw>ch*2.5){let n=0,X=0,Y=0,XX=0,XY=0;for(let y=s.y0;y<s.y1;y++)for(let x=s.x0;x<s.x1;x++)if(red[y*w+x]>=.45){n++;X+=x;Y+=y;XX+=x*x;XY+=x*y}const v=XX-X*X/n;a=v?Math.atan((XY-X*Y/n)/v):0;if(Math.abs(a)>.2)a=0}
+  const th=Math.max(ch*.8,t.sh-Math.abs(Math.sin(a))*t.sw),pad=th*.22,c=cv(t.sw+pad*2,th+pad*2),g=ctx(c);g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.translate(c.width/2,c.height/2);g.rotate(-a);
+  g.beginPath();g.rect(-t.sw,-t.sh/2-pad,t.sw*2,t.sh+pad*2);g.clip();g.drawImage(can,-(s.x0+s.x1)/2,-(s.y0+s.y1)/2);
+  Object.assign(t,await line(m,c,{x:0,y:0,w:c.width,h:c.height}));t.text=t.text.replace(/[〜~]/g,'～').replace(/[\s、，,。.:：;；▶►・·\-]+$/,'').replace(/^[\s、，,。.:：;；▶►・·\-]+/,'')}
+ return H.map(e=>{const a=R.filter(t=>t.e===e&&t.text).sort((p,q)=>p.s.y0-q.s.y0>ch?1:q.s.y0-p.s.y0>ch?-1:p.s.x0-q.s.x0);let ja='';a.forEach((t,i)=>{ja+=(i?/^[をにがはのとへで]{1,2}$/.test(a[i-1].text)?'～':'、':'')+t.text});
+  return{en:e.en,ja,low:!ja||Math.min(e.lo,...a.map(t=>t.lo))<.6}});
+}
+async function words(img,o){const l=await read(img,o),b=await book(l,o?.signal);if(b)return b;return pair(l,Math.max(...l.map(b=>b.x+b.w),1))}
+return{has,prep,read,pair,mainOf,redOnly,book,words,size:TOTAL};
 })();
