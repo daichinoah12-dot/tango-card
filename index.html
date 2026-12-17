@@ -30,7 +30,7 @@ if(navigator.serviceWorker?.controller)navigator.serviceWorker.addEventListener(
 navigator.serviceWorker?.register('sw.js').catch(()=>{});}
 </script>
 <style>
-:root{color-scheme:dark;--bg:#17140f;--ink:#cfc3a8;--paper:#252119;--under:#1e1a14;--line:#3d3629;--soft:#a3967c;--red:#d3967f;--btn:#4d4029;--btnink:#e6d7b3}
+:root{color-scheme:dark;--bg:#17140f;--ink:#cfc3a8;--paper:#252119;--under:#1e1a14;--line:#3d3629;--ok:#9db487;--soft:#a3967c;--red:#d3967f;--btn:#4d4029;--btnink:#e6d7b3}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;overscroll-behavior:none;touch-action:pan-y;-webkit-text-size-adjust:100%}
 html:has(dialog[open]),html:has(#study:not([hidden])){overflow:hidden}
@@ -103,6 +103,13 @@ input[type=checkbox]{width:24px;min-height:24px;height:24px;flex:none;accent-col
 #f2{transform:rotateY(180deg)}
 #say{position:absolute;right:12px;bottom:12px;width:60px;height:60px;border-radius:50%;padding:0;background:var(--btn);color:var(--btnink)}
 #say svg{width:30px;height:30px}
+#count small{display:block;font:500 14px ui-rounded,sans-serif;color:var(--soft)}
+.stamp{position:absolute;top:58px;padding:6px 16px;border:3px solid;border-radius:10px;background:var(--paper);font-weight:700;font-size:24px;opacity:0;pointer-events:none}
+.stamp.ok{left:22px;color:var(--ok);transform:rotate(-10deg)}.stamp.ng{right:22px;color:var(--red);transform:rotate(10deg)}
+#nav .ok{color:var(--ok)}#nav .ng{color:var(--red)}#nav button{min-height:60px}#nav #undo{width:60px;padding:0;flex:none}
+#left{list-style:none;margin:0;padding:4px 16px;background:var(--paper);border-radius:14px;max-height:38vh;overflow:auto;text-align:left;overscroll-behavior:contain;touch-action:pan-y}
+#left li{display:flex;gap:12px;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}#left li:last-child{border:0}
+#left b{font:600 16px ui-rounded,sans-serif;overflow-wrap:anywhere}#left span{color:var(--red);text-align:right;overflow-wrap:anywhere}
 #ring{position:absolute;left:50%;top:-30px;width:40px;height:66px;margin-left:-20px;pointer-events:none;overflow:visible;stroke-width:5}
 #end{margin:auto;text-align:center;width:100%;max-width:360px;display:grid;gap:12px}
 [hidden]{display:none!important}
@@ -117,18 +124,19 @@ dialog button{background:var(--under)}dialog .main{background:var(--btn)}dialog 
 </head>
 <body>
 <main id="app"><h1>単語カード</h1><p>カードを読み込んでいます…</p></main>
-<section id="study" aria-label="フラッシュカード" hidden>
+<section id="study" aria-label="単語テスト" hidden>
   <div class="row"><button class="plain" id="quit">終わる</button><div class="grow" id="count" aria-live="polite"></div><button class="plain" id="swap">表裏を替える</button></div>
   <div id="stage">
     <div class="under"></div><div class="under"></div>
     <div id="mover">
       <div id="flip" role="button" tabindex="0" aria-label="カードをめくる"><div class="face" id="f1"><span></span></div><div class="face" id="f2"><span></span></div></div>
       <button id="say" aria-label="英語を読み上げる"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/></svg></button>
+      <div class="stamp ok" aria-hidden="true">正解</div><div class="stamp ng" aria-hidden="true">不正解</div>
     </div>
     <svg id="ring" viewBox="0 0 40 66" style="color:#6f6a60"><path d="M20 59C8 59 3 47 3 33S8 4 20 4s17 15 17 29"/><path d="M20 59c-9-1-15-12-15-26" style="stroke:#969082;stroke-width:2"/></svg>
   </div>
-  <div class="row" id="nav"><button class="grow" id="prev">前へ</button><button class="grow main" id="next">次へ</button></div>
-  <div id="end" hidden><h1>おつかれさま</h1><p id="endn"></p><button class="main" id="again">もう一度</button><button id="againswap">表裏を替えてもう一度</button><button class="plain" id="done">フォルダに戻る</button></div>
+  <div class="row" id="nav"><button class="grow ng" id="ng">← 不正解</button><button id="undo" aria-label="1枚戻す"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button><button class="grow ok" id="ok">正解 →</button></div>
+  <div id="end" hidden><h1 id="endh"></h1><p id="endn"></p><ul id="left"></ul><button class="main" id="nextround"></button><button class="main" id="again">最初からもう一度</button><button id="againswap">表裏を替えてもう一度</button><button class="plain" id="undo2">最後の1枚をやり直す</button><button class="plain" id="done">フォルダに戻る</button></div>
 </section>
 <dialog id="dlg"><form method="dialog" id="dform"></form></dialog>
 <div id="toast" role="status" hidden></div>
@@ -209,7 +217,7 @@ function folder(){
  <div class="sheet"><fieldset class="seg"><legend>カードの表</legend>${rad('en','英語','日本語')}${rad('ja','日本語','英語')}</fieldset>
  <label class="tog"><input type="checkbox" id="oauto" ${opt.auto?'checked':''}><span>英語が出たら自動で読み上げる</span></label>
  <label class="tog"><input type="checkbox" id="oshuf" ${opt.shuffle?'checked':''}><span>順番をシャッフルする</span></label>
- <button class="main" data-a="start" style="width:100%;margin-top:8px;min-height:56px">${l.length}枚を始める</button><button class="plain" data-a="copy" style="width:100%;margin-top:4px">${OFF?'カードをコピー（控え用）':'オフライン版に渡すためにコピー'}</button></div>
+ <button class="main" data-a="start" style="width:100%;margin-top:8px;min-height:56px">${l.length}枚のテストを始める</button><button class="plain" data-a="copy" style="width:100%;margin-top:4px">${OFF?'カードをコピー（控え用）':'オフライン版に渡すためにコピー'}</button></div>
  <div class="row" style="margin-bottom:10px"><input class="grow" id="search" type="search" placeholder="カードを検索" aria-label="カードを検索" value="${esc(q)}"><button data-a="select">${sel?'選択を終了':'選択'}</button></div>
  <ul class="list" id="list">${listHtml()}</ul>`:`<div class="sheet empty"><p><b>まだカードがありません</b></p><p>下のボタンから追加するか、ほかのフォルダのカードを「選択」して移動できます。</p></div>`)+
  (sel?`<div class="bar"><div class="row"><button data-a="all">すべて選択</button><button class="main" data-a="move" ${sel.size?'':'disabled'}>${sel.size}枚を移動</button><button class="red" data-a="delcards" ${sel.size?'':'disabled'}>削除</button></div></div>`:addBar());
@@ -336,47 +344,58 @@ $('photo').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.lengt
 let tok=0,drag=null;
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 const enUp=()=>(opt.front==='en')!==S.back;
+const mix=l=>{if(opt.shuffle)for(let i=l.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[l[i],l[j]]=[l[j],l[i]]}return l};
+/* S.all=全カード, S.l=このラウンドのカード, S.res=このラウンドの判定（true=正解） */
 function begin(l){
  l=l.map(c=>({en:c.en,ja:c.ja}));if(!l.length)return;
- if(opt.shuffle)for(let i=l.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[l[i],l[j]]=[l[j],l[i]]}
- S={l,i:0,back:false,end:false};$('toast').hidden=true;$('study').hidden=false;paint();if(opt.auto&&enUp())say(l[0].en);$('flip').focus({preventScroll:true});
+ S={all:l,round:0};$('toast').hidden=true;$('study').hidden=false;round(l.slice());
 }
+function round(l){tok++;S.l=mix(l);S.round++;S.i=0;S.res=[];S.back=S.end=S.busy=false;paint();hear();$('flip').focus({preventScroll:true})}
+const hear=()=>{if(opt.auto&&!S.end&&enUp())say(S.l[S.i].en)};
+const missed=()=>S.l.filter((c,i)=>S.res[i]===false);
 function paint(){
  $('stage').hidden=$('nav').hidden=$('swap').hidden=S.end;$('end').hidden=!S.end;
- if(S.end){$('count').textContent='';$('endn').textContent=`${S.l.length}枚を見終わりました。`;return}
+ if(S.end){
+  const w=missed(),n=S.l.length,all=!w.length;$('count').textContent='';
+  $('endh').textContent=all?'全部正解です':`第${S.round}ラウンド終了`;
+  $('endn').textContent=all?(S.round>1?`${S.round}ラウンドで${S.all.length}枚すべて覚えました。`:`${n}枚すべて1回で正解しました。`):`正解 ${n-w.length}枚　不正解 ${w.length}枚`;
+  $('left').hidden=$('nextround').hidden=all;$('again').hidden=$('againswap').hidden=!all;
+  $('left').innerHTML=w.map(c=>`<li><b lang="en">${esc(c.en)}</b><span>${esc(c.ja)}</span></li>`).join('');$('left').scrollTop=0;
+  $('nextround').textContent=`第${S.round+1}ラウンドへ（${w.length}枚）`;return}
  const c=S.l[S.i],f=$('flip');
  const face=(el,k)=>{const n=[...c[k]].length,m=k==='en'?Math.max(...c[k].split(/\s+/).map(w=>w.length)):0;el.className='face '+k+(n>(k==='en'?42:36)||m>16?' long':n>(k==='en'?20:14)||m>10?' mid':'');el.lang=k;el.firstChild.textContent=(k==='ja'?c[k].replace(/、\s*/g,'、\n'):c[k])||'（意味なし）'};
  face($('f1'),opt.front);face($('f2'),opt.front==='en'?'ja':'en');
  f.style.transition='none';f.classList.toggle('back',S.back);f.offsetWidth;f.style.transition='';
- $('count').textContent=`${S.i+1} / ${S.l.length}`;$('prev').disabled=!S.i;$('next').textContent=S.i===S.l.length-1?'終了':'次へ';sides();
+ $('count').innerHTML=`<small>第${S.round}ラウンド</small>${S.i+1} / ${S.l.length}`;$('undo').disabled=!S.i;stamp(0);sides();
 }
 function sides(){$('say').hidden=!enUp();$('f1').ariaHidden=String(S.back);$('f2').ariaHidden=String(!S.back)}
 function flip(){S.back=!S.back;$('flip').classList.toggle('back',S.back);sides();if(enUp()){if(opt.auto)say(S.l[S.i].en)}else hush()}
-function step(d,from=0){
- const m=$('mover'),n=S.i+d;if(n<0){m.animate([{transform:`translateX(${from}px)`},{transform:'none'}],180);return}
- const my=++tok,w=innerWidth;hush();S.back=false;
- if(n>=S.l.length)S.end=true;else{S.i=n;if(opt.auto&&enUp())say(S.l[n].en)}
- if(calm.matches){paint();return}
- m.getAnimations().forEach(a=>a.cancel());
- m.animate([{transform:`translateX(${from}px)`},{transform:`translateX(${-d*w}px) rotate(${-d*8}deg)`}],{duration:130,easing:'ease-in',fill:'forwards'}).onfinish=()=>{
-  if(my!==tok||!S)return;m.getAnimations().forEach(a=>a.cancel());paint();
-  m.animate([{transform:`translateX(${d*w}px)`},{transform:'none'}],{duration:210,easing:'cubic-bezier(.2,.8,.3,1)'})};
+const stamp=d=>{document.querySelector('.stamp.ok').style.opacity=Math.max(0,Math.min(1,d/80));document.querySelector('.stamp.ng').style.opacity=Math.max(0,Math.min(1,-d/80))};
+function judge(ok,from=0){
+ if(!S||S.end||S.busy)return;
+ const m=$('mover'),my=++tok,d=ok?1:-1;hush();S.res[S.i]=ok;S.busy=true;
+ const go=()=>{if(my!==tok||!S)return;m.getAnimations().forEach(a=>a.cancel());S.busy=S.back=false;if(S.i===S.l.length-1)S.end=true;else S.i++;paint();hear();
+  if(!S.end&&!calm.matches)m.animate([{transform:'scale(.94)',opacity:.3},{transform:'none',opacity:1}],{duration:170,easing:'ease-out'})};
+ if(calm.matches)return go();
+ stamp(d*80);m.getAnimations().forEach(a=>a.cancel());
+ m.animate([{transform:`translateX(${from}px) rotate(${from/40}deg)`},{transform:`translateX(${d*innerWidth*1.1}px) rotate(${d*14}deg)`}],{duration:from?170:260,easing:'ease-in',fill:'forwards'});setTimeout(go,from?170:260);
 }
+function undo(){if(!S||S.busy||(!S.end&&!S.i))return;tok++;if(S.end)S.end=false;else S.i--;S.res.length=S.i;S.back=false;hush();paint();hear()}
 const quit=()=>{tok++;hush();S=null;$('study').hidden=true;$('mover').getAnimations().forEach(a=>a.cancel());render()};
 const swap=()=>{opt.front=opt.front==='en'?'ja':'en';saveOpt()};
-$('stage').onpointerdown=e=>{if(e.target.closest('#say')||!e.isPrimary)return;drag={x:e.clientX,y:e.clientY,d:0,id:e.pointerId}};
-$('stage').onpointermove=e=>{if(!drag||e.pointerId!==drag.id)return;const d=e.clientX-drag.x;if(!drag.on&&Math.abs(d)>8){drag.on=true;try{$('stage').setPointerCapture(drag.id)}catch{}}if(drag.on){drag.d=d;$('mover').style.transform=`translateX(${d}px) rotate(${d/40}deg)`}};
+$('stage').onpointerdown=e=>{if(e.target.closest('#say')||!e.isPrimary||S.busy)return;drag={x:e.clientX,y:e.clientY,d:0,id:e.pointerId}};
+$('stage').onpointermove=e=>{if(!drag||e.pointerId!==drag.id)return;const d=e.clientX-drag.x;if(!drag.on&&Math.abs(d)>8){drag.on=true;try{$('stage').setPointerCapture(drag.id)}catch{}}if(drag.on){drag.d=d;$('mover').style.transform=`translateX(${d}px) rotate(${d/40}deg)`;stamp(d)}};
 $('stage').onpointerup=e=>{if(!drag)return;const g=drag;drag=null;$('mover').style.transform='';
  if(!g.on){if(Math.abs(e.clientY-g.y)<10)flip();return}
- if(Math.abs(g.d)>60)step(g.d<0?1:-1,g.d);else $('mover').animate([{transform:`translateX(${g.d}px)`},{transform:'none'}],160)};
-$('stage').onpointercancel=()=>{drag=null;$('mover').style.transform=''};
+ if(Math.abs(g.d)>70)return judge(g.d>0,g.d);stamp(0);$('mover').animate([{transform:`translateX(${g.d}px)`},{transform:'none'}],160)};
+$('stage').onpointercancel=()=>{drag=null;stamp(0);$('mover').style.transform=''};
 $('say').onclick=()=>say(S.l[S.i].en);
-$('next').onclick=()=>step(1);$('prev').onclick=()=>step(-1);$('quit').onclick=$('done').onclick=quit;
-$('swap').onclick=()=>{swap();S.back=false;paint();hush();if(opt.auto&&enUp())say(S.l[S.i].en)};
-const again=()=>{const l=S.l;tok++;begin(l)};
+$('ok').onclick=()=>judge(true);$('ng').onclick=()=>judge(false);$('undo').onclick=$('undo2').onclick=undo;$('nextround').onclick=()=>round(missed());$('quit').onclick=$('done').onclick=quit;
+$('swap').onclick=()=>{swap();S.back=false;paint();hush();hear()};
+const again=()=>begin(S.all);
 $('again').onclick=again;$('againswap').onclick=()=>{swap();again()};
 addEventListener('keydown',e=>{if(!S||S.end)return;
- if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);
+ if(e.key==='ArrowRight')judge(true);else if(e.key==='ArrowLeft')judge(false);
  else if((e.key===' '||e.key==='Enter')&&!e.target.closest?.('button')){e.preventDefault();flip()}});
 
 /* no zoom, no rubber-banding */
@@ -387,7 +406,7 @@ document.addEventListener('touchmove',e=>{
  if(!e.cancelable)return;
  if(e.touches.length>1)return e.preventDefault();
  if(e.target.closest?.('dialog'))return;
- const d=e.touches[0].clientY-ty,el=document.scrollingElement,word=S&&e.target.closest?.('.face span');
+ const d=e.touches[0].clientY-ty,el=document.scrollingElement,word=S&&e.target.closest?.('.face span,#left');
  if(S){if(!(word&&word.scrollHeight>word.clientHeight+2))e.preventDefault();return}
  if((d>0&&el.scrollTop<=0)||(d<0&&el.scrollTop+innerHeight>=el.scrollHeight-1))e.preventDefault();
 },{passive:false});
@@ -407,7 +426,7 @@ async function boot(old){
  try{db=await window.claude?.use('db');if(!db)throw 0;
   await Promise.all([live('cards',l=>cards=l.map(clean)),live('folders',l=>folders=l.map(f=>({...f,name:String(f.name??'')})))]);state='ok'}catch{state='off'}
  clearTimeout(slow);
- if(state==='ok'&&old?.view){view=old.view;draft=old.draft||null;if(old.S){S=old.S;$('study').hidden=false;paint()}}
+ if(state==='ok'&&old?.view){view=old.view;draft=old.draft||null;if(old.S?.all){S=old.S;S.busy=false;$('study').hidden=false;paint()}}
  render();
 }
 for(const t of['online','offline'])addEventListener(t,()=>{if(state==='ok'&&view.name==='home'&&!S)render()});
